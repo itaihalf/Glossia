@@ -11,17 +11,25 @@
 // The wire format to the browser is unchanged: a plain-text stream of content
 // deltas that src/lib/ai.ts accumulates and JSON.parses once the stream closes.
 
-// Mirrors the model constants in src/lib/ai.ts — keep in sync.
-const STORY_MODEL = 'gpt-5-mini'
-const TRANSLATION_MODEL = 'gpt-5-nano'
-const ALLOWED_MODELS = new Set([STORY_MODEL, TRANSLATION_MODEL])
+// Override either model independently in Netlify (see .env.example).
+const LUNA = 'gpt-6-luna'
+const MODEL_ENV = new Map([
+  ['story', 'OPENAI_STORY_MODEL'],
+  ['translation', 'OPENAI_TRANSLATION_MODEL'],
+])
+
+// Older tabs send a model ID. Treat those two IDs as aliases only.
+const LEGACY_PURPOSES = new Map([
+  ['gpt-5-mini', 'story'],
+  ['gpt-5-nano', 'translation'],
+])
 
 const OPENAI_URL = 'https://api.openai.com/v1/chat/completions'
 
 // Reasoning models emit no content deltas until reasoning finishes, so the first
 // real byte can be a long way off. We drip a single space every 10s until then:
 // proxies and CDNs see an active connection, and the client is unaffected because
-// JSON.parse ignores leading whitespace and generateText() trims.
+// JSON.parse ignores leading whitespace and the text caller trims.
 const KEEPALIVE_MS = 10_000
 
 function jsonError(status, message) {
@@ -44,14 +52,16 @@ export default async (req) => {
     return jsonError(400, 'Invalid JSON body')
   }
 
-  const { prompt, model, responseFormat, temperature, reasoningEffort } = body
+  const { prompt, responseFormat, purpose = LEGACY_PURPOSES.get(body?.model) } = body ?? {}
+  const modelEnv = MODEL_ENV.get(purpose)
 
   if (typeof prompt !== 'string' || !prompt.trim()) {
     return jsonError(400, 'A non-empty "prompt" string is required')
   }
-  if (!ALLOWED_MODELS.has(model)) {
-    return jsonError(400, 'Unsupported model')
+  if (!modelEnv) {
+    return jsonError(400, 'Unsupported generation purpose')
   }
+  const model = Deno.env.get(modelEnv)?.trim() || LUNA
 
   let upstream
   try {
@@ -66,8 +76,7 @@ export default async (req) => {
         messages: [{ role: 'user', content: prompt }],
         stream: true,
         ...(responseFormat === 'json_object' ? { response_format: { type: 'json_object' } } : {}),
-        ...(typeof temperature === 'number' ? { temperature } : {}),
-        ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+        ...(purpose === 'translation' && model === LUNA ? { reasoning_effort: 'low' } : {}),
       }),
     })
   } catch (err) {

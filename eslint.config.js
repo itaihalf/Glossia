@@ -25,10 +25,16 @@ export default tseslint.config(
     },
   },
   {
-    files: ['netlify/functions/**/*.js'],
+    files: ['netlify/functions/**/*.js', 'tests/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.node,
+    },
+  },
+  {
+    files: ['netlify/edge-functions/**/*.js'],
+    languageOptions: {
+      globals: { ...globals.serviceworker, Deno: 'readonly' },
     },
   },
 )

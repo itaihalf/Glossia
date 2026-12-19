@@ -47,11 +47,6 @@ export interface GenerateStoryResult extends GeneratedStory {
   interestUsed: string | null
 }
 
-// ─── Shared helpers ───────────────────────────────────────────────────────────
-
-const STORY_MODEL = 'gpt-5-mini'
-const TRANSLATION_MODEL = 'gpt-5-nano'
-
 // ─── Randomisation utilities ──────────────────────────────────────────────────
 
 /** Returns a new array with the elements of `arr` in random order (Fisher–Yates). */
@@ -115,10 +110,8 @@ const AI_ENDPOINT = '/api/generate'
 
 interface AiRequest {
   prompt: string
-  model: string
+  purpose: 'story' | 'translation'
   responseFormat?: 'json_object'
-  temperature?: number
-  reasoningEffort?: 'low' | 'medium' | 'high'
 }
 
 /**
@@ -127,7 +120,7 @@ interface AiRequest {
  * the complete text once the stream closes.
  *
  * The stream may contain leading whitespace keepalive bytes emitted while the
- * model is still reasoning; JSON.parse ignores them and generateText() trims.
+ * model is still reasoning; JSON.parse ignores them and the text caller trims.
  */
 async function callAi(request: AiRequest): Promise<string> {
   const response = await fetch(AI_ENDPOINT, {
@@ -154,24 +147,9 @@ async function callAi(request: AiRequest): Promise<string> {
   return text
 }
 
-async function generateJson<T>(prompt: string, model = STORY_MODEL): Promise<T> {
-  const text = await callAi({
-    prompt,
-    model,
-    responseFormat: 'json_object',
-    ...(model === TRANSLATION_MODEL ? { reasoningEffort: 'low' } : {}),
-  })
+async function generateJson<T>(prompt: string, purpose: AiRequest['purpose']): Promise<T> {
+  const text = await callAi({ prompt, purpose, responseFormat: 'json_object' })
   return JSON.parse(text) as T
-}
-
-async function generateText(prompt: string, temperature: number, model = TRANSLATION_MODEL): Promise<string> {
-  const text = await callAi({
-    prompt,
-    model,
-    temperature,
-    ...(model === TRANSLATION_MODEL ? { reasoningEffort: 'low' } : {}),
-  })
-  return text.trim()
 }
 
 // ─── Contextual word translation ──────────────────────────────────────────────
@@ -180,7 +158,7 @@ export async function translateContextualWord(word: string, contextSentence: str
   const prompt = `Translate the word "${word}" as it is used in the following sentence into English.
 Sentence: "${contextSentence}"
 Return ONLY the base dictionary English translation of the word based on its context. No punctuation, no explanation, no extra text — just the single translated word or short phrase.`
-  return generateText(prompt, 0.1, TRANSLATION_MODEL)
+  return (await callAi({ prompt, purpose: 'translation' })).trim()
 }
 
 // ─── Story generation ─────────────────────────────────────────────────────────
@@ -349,7 +327,7 @@ Return ONLY this JSON (no markdown, no extra keys):
   "translation": "<full English translation, same paragraph count, separated by \\n\\n>"${usedWordsJsonKey}
 }`
 
-  const parsed = await generateJson<GeneratedStoryRaw>(prompt, STORY_MODEL)
+  const parsed = await generateJson<GeneratedStoryRaw>(prompt, 'story')
   if (!parsed.title || !parsed.content || !parsed.translation) {
     throw new Error('AI returned an unexpected format. Please try again.')
   }
@@ -376,7 +354,7 @@ export async function normalizeWord(
 ${contextLine}Return JSON only:
 {"encountered_form":"${word}","base_form":"<dict form>","translation":"<English>","part_of_speech":"<noun|verb|adjective|adverb|preposition|conjunction|pronoun|other>","example_sentence":"<short ${languageName} sentence (English)>"}`
 
-  const parsed = await generateJson<NormalizedWord>(prompt, TRANSLATION_MODEL)
+  const parsed = await generateJson<NormalizedWord>(prompt, 'translation')
   if (!parsed.base_form || !parsed.translation) {
     throw new Error('AI returned an unexpected format. Please try again.')
   }
@@ -416,7 +394,7 @@ Return ONLY this JSON (no markdown, no extra keys):
   "translation": "<revised English translation, same paragraph count, separated by \\n\\n>"
 }`
 
-  const result = await generateJson<GeneratedStory>(prompt, STORY_MODEL)
+  const result = await generateJson<GeneratedStory>(prompt, 'story')
   if (!result.title || !result.content) throw new Error('AI returned an unexpected format.')
   return result
 }
