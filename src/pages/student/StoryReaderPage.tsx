@@ -1,16 +1,17 @@
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, CheckCircle, Volume2, VolumeX } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { useStory, useCompleteStory, type CompletionResult } from '@/hooks/useStories'
 import { useUpdateReadingStats } from '@/hooks/useClasses'
 import { useAddWord, useWordBankItems, useUpdateWordStatus } from '@/hooks/useWordBank'
-import { normalizeWord, type NormalizedWord } from '@/lib/ai'
+import { useWordLookup, wordBankInput, type WordSelection } from '@/hooks/useWordLookup'
 import {
-  WORD_RE, cleanWord, buildHighlightForms, matchFormPositions,
+  WORD_RE, cleanWord, buildHighlightForms, matchFormPositions, sentenceAt,
   parseUsedWords, isLegacyUsedWords,
 } from '@/lib/words'
-import { WordPopupSheet, type WordLookupState, type AddState, type TransferState } from '@/components/stories/WordPopupSheet'
+import { WordPopupSheet, type AddState, type TransferState } from '@/components/stories/WordPopupSheet'
 import { FinishedReadingSheet } from '@/components/stories/FinishedReadingSheet'
 import { FlashcardSession } from '@/components/review/FlashcardSession'
 import { Button } from '@/components/ui/Button'
@@ -18,6 +19,8 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { cn } from '@/lib/utils'
 import { getLevelLabel, getLanguageName, isRTLLanguage } from '@/lib/utils'
 import { fetchStoryAudio, stopStoryAudio } from '@/lib/tts'
+import { hasStoryFeedback } from '@/lib/storyFeedback'
+import { supabase } from '@/lib/supabase'
 
 // ─── Translation mode ─────────────────────────────────────────────────────────
 
@@ -110,66 +113,28 @@ export default function StoryReaderPage() {
   const [mode, setMode] = useState<TranslationMode>('original')
 
   // Word popup state
-  const [activeWord, setActiveWord]     = useState<string | null>(null)
-  const [popupState, setPopupState]     = useState<WordLookupState>({ phase: 'closed' })
+  const [selection, setSelection] = useState<WordSelection | null>(null)
+  const popupState = useWordLookup(profile?.id, story?.language, selection)
   const [addState, setAddState]         = useState<AddState>('idle')
   const [transferState, setTransferState] = useState<TransferState>('idle')
-  const wordCache = useRef<Map<string, NormalizedWord>>(new Map())
 
   // Existing bank entry for the word currently shown in the popup
-  const existingWordEntry = useMemo(() => {
-    if (popupState.phase !== 'result') return null
-    return wordBankMap.get(popupState.baseForm.toLowerCase()) ?? null
-  }, [popupState, wordBankMap])
+  const existingWordEntry = popupState.phase === 'result'
+    ? wordBankMap.get(popupState.baseForm.toLowerCase()) : null
 
-  // Completion state — finishedOpen is derived so it's always in sync with the result
-  const [completionResult, setCompletionResult] = useState<CompletionResult | null>(null)
-  const finishedOpen = completionResult !== null
+  const [completionResult, setCompletionResult] = useState<{
+    result: CompletionResult; storyId: string; studentId: string
+  } | null>(null)
   const [completeError, setCompleteError]       = useState<string | null>(null)
   const [flashcardOpen, setFlashcardOpen]       = useState(false)
 
   // ── Word click handler ──────────────────────────────────────────────────────
 
-  const handleWordClick = useCallback(async (word: string, contextText: string) => {
+  const handleWordClick = useCallback((word: string, paragraph: string, offset: number) => {
     if (!story) return
-    setActiveWord(word)
+    setSelection({ word, sentence: sentenceAt(paragraph, offset, story.language) })
     setAddState('idle')
     setTransferState('idle')
-
-    // Serve from cache if available
-    const cached = wordCache.current.get(word)
-    if (cached) {
-      setPopupState({
-        phase: 'result',
-        word,
-        baseForm: cached.base_form,
-        translation: cached.translation,
-        pos: cached.part_of_speech,
-        example: cached.example_sentence,
-      })
-      return
-    }
-
-    setPopupState({ phase: 'loading', word })
-
-    try {
-      const result = await normalizeWord(word, story.language, contextText)
-      wordCache.current.set(word, result)
-      setPopupState({
-        phase: 'result',
-        word,
-        baseForm: result.base_form,
-        translation: result.translation,
-        pos: result.part_of_speech,
-        example: result.example_sentence,
-      })
-    } catch (err) {
-      setPopupState({
-        phase: 'error',
-        word,
-        message: err instanceof Error ? err.message : 'Could not look up this word.',
-      })
-    }
   }, [story])
 
   // ── Add to word bank ────────────────────────────────────────────────────────
@@ -178,16 +143,7 @@ export default function StoryReaderPage() {
     if (popupState.phase !== 'result' || !profile || !story) return
     setAddState('adding')
     try {
-      await addWord({
-        user_id: profile.id,
-        language: story.language,
-        word: popupState.baseForm,
-        base_form: popupState.baseForm,
-        translation: popupState.translation,
-        example_sentence: popupState.example || null,
-        encountered_forms:
-          popupState.baseForm !== popupState.word ? [popupState.word] : [],
-      })
+      await addWord(wordBankInput(profile.id, story.language, popupState))
       setAddState('added')
     } catch (err) {
       setAddState(err instanceof Error && err.message === 'DUPLICATE' ? 'duplicate' : 'error')
@@ -213,8 +169,7 @@ export default function StoryReaderPage() {
   }, [existingWordEntry, profile, story, updateWordStatus])
 
   const closePopup = useCallback(() => {
-    setPopupState({ phase: 'closed' })
-    setActiveWord(null)
+    setSelection(null)
     setAddState('idle')
     setTransferState('idle')
   }, [])
@@ -226,9 +181,18 @@ export default function StoryReaderPage() {
   // A class story belongs to the teacher, not the student — update stats only
   const isOwnStory = !story?.class_id || story?.user_id === profile?.id
 
+  // Personal stories have a completion flag. A class story can be read again,
+  // so check for the student's previous rating while they read.
+  const { data: alreadyRated } = useQuery({
+    queryKey: ['story-feedback', profile?.id, storyId],
+    enabled: !!story && !!profile && !isTeacherPreview && !isOwnStory,
+    queryFn: ({ signal }) => hasStoryFeedback(supabase, storyId!, signal),
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+
   const handleFinishedReading = async () => {
-    console.log('[Glossia] handleFinishedReading called', { hasStory: !!story, hasProfile: !!profile })
-    if (!story || !profile) return
+    if (!story || !profile || isTeacherPreview || isCompleting || isUpdating) return
     setCompleteError(null)
     try {
       let result: CompletionResult
@@ -237,8 +201,8 @@ export default function StoryReaderPage() {
       } else {
         result = await updateReadingStats({ profile, language: story.language })
       }
-      console.log("Complete Story Result:", result)
-      setCompletionResult(result)
+      stopReading()
+      setCompletionResult({ result, storyId: story.id, studentId: profile.id })
       await refreshProfile()
     } catch (err) {
       setCompleteError(err instanceof Error ? err.message : 'Could not mark story as complete.')
@@ -246,7 +210,6 @@ export default function StoryReaderPage() {
   }
 
   const handleReview = () => {
-    console.log('[Glossia] handleReview called')
     setCompletionResult(null)
     setFlashcardOpen(true)
   }
@@ -281,8 +244,6 @@ export default function StoryReaderPage() {
   }
 
   const langName = getLanguageName(story.language)
-
-  console.log('[Glossia] render — FlashcardSession gate:', { flashcardOpen, hasProfile: !!profile, hasStory: !!story })
 
   return (
     <div className="min-h-dvh">
@@ -344,7 +305,7 @@ export default function StoryReaderPage() {
         <StoryContent
           story={story}
           mode={mode}
-          activeWord={activeWord}
+          activeWord={selection?.word ?? null}
           practiceForms={practiceForms}
           onWordClick={handleWordClick}
         />
@@ -400,6 +361,7 @@ export default function StoryReaderPage() {
 
       {/* ── Word popup ──────────────────────────────────────────────────────── */}
       <WordPopupSheet
+        reportSource="word_popup"
         state={popupState}
         addState={addState}
         onClose={closePopup}
@@ -411,10 +373,11 @@ export default function StoryReaderPage() {
       />
 
       {/* ── Finished sheet ──────────────────────────────────────────────────── */}
-      {profile && (
+      {profile && completionResult && completionResult.storyId === story.id && completionResult.studentId === profile.id && (
         <FinishedReadingSheet
-          open={finishedOpen}
-          result={completionResult}
+          storyId={story.id}
+          alreadyRated={!!alreadyRated}
+          result={completionResult.result}
           profile={profile}
           onReview={handleReview}
           onSkip={handleSkip}
@@ -451,7 +414,7 @@ function StoryContent({
   mode: TranslationMode
   activeWord: string | null
   practiceForms: string[][]
-  onWordClick: (word: string, contextText: string) => void
+  onWordClick: (word: string, paragraph: string, offset: number) => void
 }) {
   const origParas  = story.content.split('\n\n').filter(p => p.trim())
   const transParas = (story.translation ?? '').split('\n\n').filter(p => p.trim())
@@ -527,7 +490,7 @@ function StoryParagraph({
   rtl: boolean
   activeWord: string | null
   practiceForms: string[][]
-  onWordClick: (word: string, contextText: string) => void
+  onWordClick: (word: string, paragraph: string, offset: number) => void
 }) {
   const chunks = useMemo(() => text.split(/(\s+)/u).filter(c => c.length > 0), [text])
 
@@ -558,7 +521,7 @@ function StoryParagraph({
         return (
           <button
             key={i}
-            onClick={() => onWordClick(clean, text)}
+            onClick={() => onWordClick(clean, text, chunks.slice(0, i).join('').length + chunk.indexOf(clean))}
             className={cn(
               'inline transition-colors duration-100 cursor-pointer',
               isActive

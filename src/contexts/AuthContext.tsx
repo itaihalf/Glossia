@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useState, useCallback, useRef, type ReactNode } from 'react'
 import type { User, Session } from '@supabase/supabase-js'
+import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { signOutPushDevice } from '@/lib/bitePush'
 import type { UserProfile } from '@/lib/types'
 
 interface AuthContextValue {
@@ -16,18 +18,14 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
   const [user, setUser] = useState<User | null>(null)
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [profileLoading, setProfileLoading] = useState(false)
-  // Ref so the auth callback (created once) can read the current user ID without
-  // a stale closure — avoids re-registering the listener on every user change.
   const currentUserIdRef = useRef<string | null>(null)
-
-  useEffect(() => { console.log('[Auth] loading →', loading) }, [loading])
-  useEffect(() => { console.log('[Auth] profileLoading →', profileLoading) }, [profileLoading])
-  useEffect(() => { currentUserIdRef.current = user?.id ?? null }, [user?.id])
+  const userId = user?.id
 
   const fetchProfile = useCallback(async (authUserId: string) => {
     setProfileLoading(true)
@@ -39,11 +37,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .maybeSingle()
 
       if (error) throw error
-      setProfile(data as UserProfile | null)
+      if (currentUserIdRef.current === authUserId) setProfile(data as UserProfile | null)
     } catch {
-      setProfile(null)
+      if (currentUserIdRef.current === authUserId) setProfile(null)
     } finally {
-      setProfileLoading(false)
+      if (currentUserIdRef.current === authUserId) setProfileLoading(false)
     }
   }, [])
 
@@ -56,42 +54,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // auth queue. On hard reload, SIGNED_IN fires before any async work can
     // complete, causing fetchProfile to hang and loading to stay true forever.
     // Profile fetching is handled by the separate useEffect below.
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, s) => {
-      console.log('[Auth] onAuthStateChange event:', event, '— session:', !!s)
-      // TOKEN_REFRESHED only rotates the JWT — user identity and profile are unchanged.
-      if (event === 'TOKEN_REFRESHED') return
-      // Supabase can re-emit SIGNED_IN for an already-active session (e.g. after
-      // navigation). If the user identity hasn't changed, ignore it: processing it
-      // would call setProfileLoading(true) but the user?.id effect won't re-run
-      // (same value), so profileLoading would never be cleared.
-      if (event === 'SIGNED_IN' && s?.user?.id && s.user.id === currentUserIdRef.current) {
-        console.log('[Auth] Ignoring redundant SIGNED_IN — user identity unchanged')
-        return
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, s) => {
+      const nextId = s?.user.id ?? null
+      // Never reuse a previous account's lesson, word or profile data.
+      // Same-user token refreshes and metadata changes must not restart loading.
+      if (currentUserIdRef.current !== nextId) {
+        currentUserIdRef.current = nextId
+        queryClient.clear()
+        setProfile(null)
+        setProfileLoading(!!nextId)
       }
       setSession(s)
       setUser(s?.user ?? null)
-      if (s?.user) {
-        // Mark profile as loading immediately so guards don't evaluate with
-        // loading=false + profileLoading=false + profile=null before the
-        // fetchProfile useEffect has had a chance to run.
-        setProfileLoading(true)
-      } else {
-        setProfile(null)
-      }
       setLoading(false)
     })
 
     return () => subscription.unsubscribe()
-  }, [])
+  }, [queryClient])
 
   // Fetch profile whenever the authenticated user changes.
   // Keeping async work out of the auth callback prevents queue stalls.
   useEffect(() => {
-    if (!user) return
-    fetchProfile(user.id)
-  }, [user?.id, fetchProfile])
+    if (userId) fetchProfile(userId)
+  }, [userId, fetchProfile])
 
   const signOut = async () => {
+    if (session) await signOutPushDevice(session.access_token).catch(() => {})
     await supabase.auth.signOut()
     setProfile(null)
   }

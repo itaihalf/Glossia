@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ReportButton } from '@/components/safety/ReportButton'
 import { ChevronDown, Trash2, CheckCircle, RotateCcw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatTimeAgo } from '@/lib/utils'
@@ -28,23 +29,15 @@ export function WordCard({ entry, onStatusChange, onDelete, mutating = false }: 
     >
       {/* Main row — always visible */}
       <button
-        className="w-full flex items-center gap-3 p-4 text-left"
+        type="button"
+        aria-expanded={expanded}
+        className="w-full flex items-center gap-3 px-4 pt-3 pb-1 text-left"
         onClick={() => setExpanded(e => !e)}
       >
-        <div className="flex-1 min-w-0">
-          <div className="flex items-baseline gap-2 flex-wrap">
-            <span className="font-bold text-gray-900 text-base">{entry.word}</span>
-            <span className="text-gray-500 text-sm truncate">{entry.translation}</span>
-          </div>
-          <div className="flex items-center gap-3 mt-1.5">
-            <span className="text-xs font-medium text-brand-600 bg-brand-50 px-2 py-0.5 rounded-full">
-              🔥 {entry.streak_count} / 5
-            </span>
-            {entry.last_reviewed_at && (
-              <span className="text-xs text-gray-300">{formatTimeAgo(entry.last_reviewed_at)}</span>
-            )}
-          </div>
-        </div>
+        <span className="flex flex-1 min-w-0 items-baseline gap-x-2 flex-wrap">
+          <span className="font-bold text-gray-900 text-base break-words min-w-0">{entry.word}</span>
+          <span className="text-gray-500 text-sm truncate">{entry.translation}</span>
+        </span>
 
         <ChevronDown
           className={cn(
@@ -53,6 +46,21 @@ export function WordCard({ entry, onStatusChange, onDelete, mutating = false }: 
           )}
         />
       </button>
+
+      <div className="flex flex-wrap items-center gap-x-2 pl-4 pr-2 pb-2">
+        <span className="text-xs font-medium text-brand-600 bg-brand-50 px-2 py-0.5 rounded-full">
+          🔥 {entry.streak_count} / 5
+        </span>
+        {entry.last_reviewed_at && (
+          <span className="text-xs text-gray-500">{formatTimeAgo(entry.last_reviewed_at)}</span>
+        )}
+        <ReportButton
+          kind="translation"
+          source="word_bank"
+          className="ml-auto min-h-10"
+          excerpt={[entry.word, entry.translation, entry.example_sentence].filter(Boolean).join('\n')}
+        />
+      </div>
 
       {/* Expanded details */}
       {expanded && (
@@ -63,7 +71,7 @@ export function WordCard({ entry, onStatusChange, onDelete, mutating = false }: 
             </p>
           )}
 
-          {entry.encountered_forms.length > 0 && (
+          {entry.encountered_forms?.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               <span className="text-xs text-gray-400">Also seen:</span>
               {entry.encountered_forms.map(f => (

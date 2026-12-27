@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { StoriesCompletedModal } from '@/components/student/StoriesCompletedModal'
+import { BiteCard } from '@/components/bites/BiteCard'
 import { useStories } from '@/hooks/useStories'
 import { getLanguageFlag, getLanguageName, getLevelLabel, getTodayStr, getYesterdayStr, formatDate, getIsraelWeekNumber, isConsecutiveWeek } from '@/lib/utils'
 import type { Story } from '@/lib/types'
@@ -150,6 +151,8 @@ export default function StudentDashboard() {
           </div>
         </div>
       </Card>
+
+      <BiteCard key={profile.id} profile={profile} />
 
       {/* Stats row */}
       <div className="grid grid-cols-3 gap-3">

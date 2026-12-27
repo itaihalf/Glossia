@@ -1,4 +1,4 @@
-# LinguaStory — Database Reference
+# Glossia — Database Reference
 
 The database runs on **Supabase (PostgreSQL)**. Row Level Security (RLS) is enabled on every table. The full DDL, triggers, and policies are in `supabase/schema.sql`.
 
@@ -17,6 +17,33 @@ auth.users (Supabase-managed)
 ---
 
 ## Tables
+
+### Glossia Bites
+
+Apply `bites.sql` and then `bites_seed.sql` in `supabase/migrations`. The [Bites guide](BITES.md) covers setup and adding news.
+
+| Table | Contents |
+|---|---|
+| `bites` | One sourced fact or news item per permanent integer ID, with interest tags, revision and publication window |
+| `bite_variants` | Shared lesson and English translation keyed by ID, revision, language, level and length |
+| `bite_state` | One row per student with settings, time zone, local `notification_time` (default 14:00), `schedule_changed_at`, current assignment, dismissal, seen bitset and delivery state |
+| `bite_subscriptions` | One active browser subscription per student with a unique push endpoint |
+
+The browser accesses these tables through the authenticated Bites function. The service role makes the daily selection under a row lock. The profile foreign key cascades through state and subscriptions when an account is deleted. Bites never insert story records.
+
+### Content reports
+
+Authenticated members can flag translations. Only staff can read the queue.
+
+`content_reports.kind` identifies what was reported. `source` identifies the screen where the flag was tapped. For example, a translation report can come from `bite_explore`, `bite_word_popup` or the story reader’s `word_popup`. The app sends a fixed label without URLs or query parameters. Treat this as a user-supplied hint for triage. Older reports and clients default to `unknown`. Use the [source-only upgrade](../supabase/migrations/content_report_source.sql) for an existing table to preserve its current permissions and retention settings.
+
+### `story_feedback`
+
+[The story feedback migration](../supabase/migrations/story_feedback.sql) stores one optional difficulty rating per student and story after **Finished Reading**. It is separate from content reports. In the Supabase table editor, difficulty ranges from 1 (Smooth cruise), through 2 (No big deal), 3 (Sweet spot), 4 (Fair challenge) and 5 (Tough enchilada). A blank comment becomes null. Other comments may contain up to 500 characters.
+
+The client sends only `story_id`, `difficulty` and `comment`. The database derives the student ID and copies language, level, length and class status from the accessible story. A personal story must be completed. Class stories use accepted membership and story access because completion is tracked in aggregate. Students can check their own previously rated story IDs while the story is accessible. Scores and comments are private to staff. Deleting the story clears its ID while preserving the feedback. Deleting the student's account removes the feedback.
+
+Run the [feedback SQL tests](../supabase/tests/story_feedback.sql) in a disposable database with the profile trigger, class access policies and migration installed.
 
 ### `user_profiles`
 

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { ReportButton } from '@/components/safety/ReportButton'
 import { cn } from '@/lib/utils'
 import type { WordBankEntry } from '@/lib/types'
 
@@ -86,6 +87,14 @@ export function FlashCard({ entry, index, total, isPending, onRespond }: FlashCa
           />
         </div>
         <span className="text-sm text-gray-400 tabular-nums shrink-0">{index + 1} / {total}</span>
+        {isRevealed && !isFlying && (
+          <ReportButton
+            kind="translation"
+            source="flashcard"
+            compact
+            excerpt={[entry.word, entry.translation, entry.example_sentence].filter(Boolean).join('\n')}
+          />
+        )}
       </div>
 
       {/* Card */}

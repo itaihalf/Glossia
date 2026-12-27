@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
-  { ignores: ['dist'] },
+  { ignores: ['dist', '.netlify/'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -25,11 +25,15 @@ export default tseslint.config(
     },
   },
   {
-    files: ['netlify/functions/**/*.js', 'tests/**/*.mjs'],
+    files: ['netlify/functions/**/*.{js,mjs}', 'netlify/lib/**/*.js', 'netlify/*.mjs', 'tests/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 2022,
       globals: globals.node,
     },
+  },
+  {
+    files: ['public/bites-sw.js'],
+    languageOptions: { globals: globals.serviceworker },
   },
   {
     files: ['netlify/edge-functions/**/*.js'],

@@ -1,3 +1,4 @@
+/// <reference lib="es2022.intl" />
 import type { UsedWord } from './types'
 
 /**
@@ -10,6 +11,24 @@ import type { UsedWord } from './types'
 
 /** Matches any sequence that contains at least one Unicode letter or digit. */
 export const WORD_RE = /[\p{L}\p{N}]/u
+
+/** Select the tapped occurrence, even when a word appears in several sentences. */
+export function sentenceAt(text: string, offset: number, language: string): string {
+  if (typeof Intl.Segmenter === 'function') {
+    const sentences = new Intl.Segmenter(language, { granularity: 'sentence' }).segment(text)
+    return sentences.containing(offset)?.segment.trim() || text
+  }
+  // Older browsers may lack Intl.Segmenter. Include punctuation and handle
+  // adjacent sentences in languages where a space isn't required.
+  const endings = language === 'el' ? /[.!?;\u037e]+/gu : /[.!?。！？؟।]+/gu
+  let start = 0
+  for (const match of text.matchAll(endings)) {
+    const end = match.index! + match[0].length
+    if (end > offset) return text.slice(start, end).trim()
+    start = end
+  }
+  return text.slice(start).trim()
+}
 
 /** Strips leading and trailing punctuation from a chunk of text. */
 export function cleanWord(chunk: string): string {

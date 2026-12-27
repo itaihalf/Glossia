@@ -1,12 +1,11 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Mail, Lock, BookOpen } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 
 export default function LoginPage() {
-  const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -27,8 +26,7 @@ export default function LoginPage() {
       return
     }
 
-    // Auth state change in AuthContext will handle the redirect
-    navigate('/')
+    // RedirectIfAuth handles successful login, including notification links.
   }
 
   return (
@@ -38,7 +36,7 @@ export default function LoginPage() {
         <div className="w-16 h-16 rounded-2xl bg-brand-500 flex items-center justify-center mb-4 shadow-lg shadow-brand-500/30">
           <BookOpen className="w-8 h-8 text-white" strokeWidth={2} />
         </div>
-        <h1 className="text-2xl font-bold text-gray-900">LinguaStory</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Glossia</h1>
         <p className="text-sm text-gray-500 mt-1">Learn languages through stories</p>
       </div>
 

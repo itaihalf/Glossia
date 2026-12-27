@@ -4,6 +4,8 @@
 
 Glossia is a language-learning web application where students read AI-generated, personalized stories and build vocabulary. Teachers create classes, assign content, and manage student progress. The app is language-agnostic (16 languages supported), with Greek as the primary target.
 
+[Glossia Bites](BITES.md) adds a daily reading on student Home and an optional web notification at the student's chosen local time (default 14:00). Both use the same daily selection and translation cache.
+
 ---
 
 ## Technology Stack
@@ -125,7 +127,7 @@ All routes are defined in `src/router/index.tsx` using `createBrowserRouter`.
 
 ## Data Layer
 
-All data access goes through **TanStack Query hooks** in `src/hooks/`. Components never call Supabase directly; they use the hooks which manage caching, invalidation, and optimistic updates.
+**TanStack Query hooks** in `src/hooks/` manage caching and invalidation for lessons and social features. Account, profile and report forms also call Supabase directly. Switching accounts clears the query cache.
 
 | Hook file | Manages |
 |---|---|
@@ -155,7 +157,7 @@ Every table has RLS enabled. The helper function `get_my_profile_id()` (defined 
 
 The general access model:
 
-- Users can always read/write their own rows.
+- Members manage their own learning data. Reports are write-only for members.
 - Teachers have full control over their classes, vocab lists, and assignments.
 - Students in an `accepted` class membership can read class-scoped stories, vocab lists, and assignments.
 - All authenticated users can read `user_profiles` (needed for invite/search flows).

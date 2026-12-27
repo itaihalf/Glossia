@@ -9,8 +9,9 @@ dist-ssr
 *.local
 
 # Environment variables
-.env.local
-.env.*.local
+.env
+.env.*
+!.env.example
 
 # Editor
 .vscode/*
@@ -40,3 +41,6 @@ __pycache__/
 
 # Local Netlify folder
 .netlify
+
+# This laptop's private dashboard state and encrypted provider settings
+/dashboard/.private/

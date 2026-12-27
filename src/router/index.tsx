@@ -1,4 +1,5 @@
-import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom'
+import { createBrowserRouter, Navigate, Outlet, useLocation } from 'react-router-dom'
+import { biteLinkSearch } from '@/lib/bitePush'
 import { useAuth } from '@/contexts/AuthContext'
 import { LoadingScreen } from '@/components/ui/LoadingScreen'
 import { StudentLayout } from '@/components/layout/StudentLayout'
@@ -24,29 +25,31 @@ import TeacherProfilePage from '@/pages/teacher/TeacherProfilePage'
 // ─── Route guards ──────────────────────────────────────────────────────────────
 
 function RedirectIfAuth() {
+  const { search } = useLocation()
   const { user, profile, loading, profileLoading } = useAuth()
-  console.log('[Guard:RedirectIfAuth]', { loading, profileLoading, user: !!user, profile: !!profile, onboarding_complete: profile?.onboarding_complete })
   if (loading) return <LoadingScreen />
   if (!user) return <Outlet />
   // Only block on profileLoading if we have no profile yet — background refreshes
   // should not show a spinner when a profile object is already in memory.
   if (profileLoading && !profile) return <LoadingScreen />
   if (!profile || !profile.onboarding_complete) return <Navigate to="/onboarding" replace />
-  const dest = profile.account_type === 'teacher' ? '/teacher/dashboard' : '/student/dashboard'
+  const dest = profile.account_type === 'teacher' ? '/teacher/dashboard' : '/student/dashboard' + biteLinkSearch(search)
   return <Navigate to={dest} replace />
 }
 
 function RequireAuth() {
+  const { pathname, search } = useLocation()
   const { user, loading } = useAuth()
-  console.log('[Guard:RequireAuth]', { loading, user: !!user })
   if (loading) return <LoadingScreen />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) {
+    const target = pathname === '/student/dashboard' ? biteLinkSearch(search) : ''
+    return <Navigate to={'/login' + target} replace />
+  }
   return <Outlet />
 }
 
 function RequireOnboardingComplete() {
   const { profile, loading, profileLoading } = useAuth()
-  console.log('[Guard:RequireOnboardingComplete]', { loading, profileLoading, profile: !!profile, onboarding_complete: profile?.onboarding_complete })
   if (loading || (profileLoading && !profile)) return <LoadingScreen />
   if (!profile || !profile.onboarding_complete) return <Navigate to="/onboarding" replace />
   return <Outlet />
@@ -54,7 +57,6 @@ function RequireOnboardingComplete() {
 
 function StudentRoutes() {
   const { profile, loading, profileLoading } = useAuth()
-  console.log('[Guard:StudentRoutes]', { loading, profileLoading, profile: !!profile, account_type: profile?.account_type })
   if (loading || (profileLoading && !profile)) return <LoadingScreen />
   if (!profile) return <Navigate to="/login" replace />
   if (profile.account_type !== 'student') return <Navigate to="/teacher/dashboard" replace />
@@ -63,7 +65,6 @@ function StudentRoutes() {
 
 function TeacherRoutes() {
   const { profile, loading, profileLoading } = useAuth()
-  console.log('[Guard:TeacherRoutes]', { loading, profileLoading, profile: !!profile, account_type: profile?.account_type })
   if (loading || (profileLoading && !profile)) return <LoadingScreen />
   if (!profile) return <Navigate to="/login" replace />
   if (profile.account_type !== 'teacher') return <Navigate to="/student/dashboard" replace />

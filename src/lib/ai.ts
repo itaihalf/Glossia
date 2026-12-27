@@ -6,9 +6,15 @@ import type { UsedWord } from './types'
 
 export interface NormalizedWord {
   encountered_form: string
+  /** English for the word as used in this sentence, e.g. "they drew". */
+  encountered_translation: string
   base_form: string
+  /** English dictionary meaning of base_form, used by the Word Bank and review. */
   translation: string
   part_of_speech: string
+  example_source: string
+  example_translation: string
+  /** Combined bilingual example in the existing Word Bank format. */
   example_sentence: string
 }
 
@@ -115,12 +121,8 @@ interface AiRequest {
 }
 
 /**
- * Calls our Netlify edge function (which holds the OpenAI API key server-side)
- * and consumes the streamed token response. We accumulate the deltas and return
- * the complete text once the stream closes.
- *
- * The stream may contain leading whitespace keepalive bytes emitted while the
- * model is still reasoning; JSON.parse ignores them and the text caller trims.
+ * The edge can send whitespace keepalives while checking the complete answer.
+ * A record separator marks a safe error message after HTTP headers were sent.
  */
 async function callAi(request: AiRequest): Promise<string> {
   const response = await fetch(AI_ENDPOINT, {
@@ -135,15 +137,9 @@ async function callAi(request: AiRequest): Promise<string> {
     throw new Error(error || 'AI request failed. Please try again.')
   }
 
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let text = ''
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    text += decoder.decode(value, { stream: true })
-  }
-  text += decoder.decode() // flush any buffered multi-byte char
+  const text = (await response.text()).trim()
+  if (text.startsWith('\u001e')) throw new Error(text.slice(1))
+  if (!text) throw new Error('The AI response was incomplete. Please try again.')
   return text
 }
 
@@ -158,7 +154,7 @@ export async function translateContextualWord(word: string, contextSentence: str
   const prompt = `Translate the word "${word}" as it is used in the following sentence into English.
 Sentence: "${contextSentence}"
 Return ONLY the base dictionary English translation of the word based on its context. No punctuation, no explanation, no extra text — just the single translated word or short phrase.`
-  return (await callAi({ prompt, purpose: 'translation' })).trim()
+  return callAi({ prompt, purpose: 'translation' })
 }
 
 // ─── Story generation ─────────────────────────────────────────────────────────
@@ -348,17 +344,48 @@ export async function normalizeWord(
   contextText = '',
 ): Promise<NormalizedWord> {
   const languageName = getLanguageName(languageCode)
-  const contextLine = contextText ? `Context: "${contextText}"\n\n` : ''
+  const context = contextText.trim()
+  const prompt = `Word: ${JSON.stringify(word)} (${languageName})
+${context ? 'Context: ' + JSON.stringify(context) : 'Choose a common meaning and give a short example using the exact word.'}
+Give the dictionary meaning and the meaning of this specific form in the same sense.
+Use the normal ${languageName} dictionary headword (lemma). For ordinary verbs use an English to-infinitive for the lemma. For ordinary count nouns use the singular in both dictionary fields.
+Translate the encountered form with its actual number, tense, person and voice. Include a subject pronoun for conjugated verbs where English needs one.
+For example, the English dictionary and encountered meanings could be "to draw" and "they drew", or "heart" and "hearts".
+Return only this JSON:
+{
+  "base_form": "<${languageName} dictionary headword>",
+  "translation": "<English dictionary meaning of base_form>",
+  "encountered_translation": "<English meaning of the exact input form>",
+  "part_of_speech": "<noun|verb|adjective|adverb|preposition|conjunction|pronoun|other>",${context ? '' : `
+  "example_source": "<short ${languageName} sentence with the input word>",`}
+  "example_translation": "<natural English translation of the entire ${context ? 'context' : 'example'} sentence>"
+}`
 
-  const prompt = `Word: "${word}" (${languageName})
-${contextLine}Return JSON only:
-{"encountered_form":"${word}","base_form":"<dict form>","translation":"<English>","part_of_speech":"<noun|verb|adjective|adverb|preposition|conjunction|pronoun|other>","example_sentence":"<short ${languageName} sentence (English)>"}`
+  const parsed = await generateJson<Partial<NormalizedWord>>(prompt, 'translation')
+  const base = asText(parsed?.base_form)
+  const translation = asText(parsed?.translation)
+  const part = asText(parsed?.part_of_speech)?.toLowerCase()
+  const encountered = asText(parsed?.encountered_translation)
+    ?? (base === word ? translation : null)
+  const source = context || asText(parsed?.example_source)
+  const english = asText(parsed?.example_translation)
 
-  const parsed = await generateJson<NormalizedWord>(prompt, 'translation')
-  if (!parsed.base_form || !parsed.translation) {
+  // Never save an ambiguous single gloss for an inflected word. A subject
+  // followed by a verb belongs on the contextual line, e.g. "they drew".
+  if (!base || !translation || !part || !encountered || !source || !english ||
+      (part === 'verb' && /^(?:i|you|he|she|it|we|they)(?:\s|['’])/i.test(translation))) {
     throw new Error('AI returned an unexpected format. Please try again.')
   }
-  return parsed
+  return {
+    base_form: base,
+    translation,
+    encountered_form: word,
+    encountered_translation: encountered,
+    part_of_speech: part,
+    example_source: source,
+    example_translation: english,
+    example_sentence: `${source} (${english})`,
+  }
 }
 
 // ─── Story revision (teacher AI assistant) ───────────────────────────────────

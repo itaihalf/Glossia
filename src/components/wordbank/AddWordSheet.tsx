@@ -4,6 +4,7 @@ import { normalizeWord, type NormalizedWord } from '@/lib/ai'
 import { useAddWord } from '@/hooks/useWordBank'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
+import { ReportButton } from '@/components/safety/ReportButton'
 import { Input } from '@/components/ui/Input'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { getLanguageFlag, getLanguageName } from '@/lib/utils'
@@ -175,6 +176,14 @@ export function AddWordSheet({ open, onClose, language, userId }: AddWordSheetPr
                 ✨ Normalised from &ldquo;{phase.word}&rdquo; → dictionary form
               </p>
             )}
+            <ReportButton
+              kind="translation"
+              source="add_word"
+              excerpt={[
+                phase.result.base_form, phase.result.part_of_speech,
+                phase.result.translation, phase.result.example_sentence,
+              ].filter(Boolean).join('\n')}
+            />
           </div>
 
           <div className="flex gap-2">
