@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom'
 import { Home, BookOpen, Archive, Users, User } from 'lucide-react'
 import { BottomNav } from './BottomNav'
+import { TesterFeedback } from '@/components/feedback/TesterFeedback'
 import type { NavItem } from './BottomNav'
 
 const NAV_ITEMS: NavItem[] = [
@@ -14,10 +15,12 @@ const NAV_ITEMS: NavItem[] = [
 export function StudentLayout() {
   return (
     <div className="relative min-h-dvh">
-      <main className="pb-nav">
-        <Outlet />
-      </main>
-      <BottomNav items={NAV_ITEMS} />
+      <TesterFeedback>
+        <main className="pb-nav">
+          <Outlet />
+        </main>
+        <BottomNav items={NAV_ITEMS} />
+      </TesterFeedback>
     </div>
   )
 }

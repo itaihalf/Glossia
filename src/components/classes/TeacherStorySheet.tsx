@@ -3,6 +3,7 @@ import { Sparkles, Edit3, Send, Calendar } from 'lucide-react'
 import { generateStory, reviseStory, type GeneratedStory } from '@/lib/ai'
 import { useCreateClassStory, useClassVocabLists } from '@/hooks/useClasses'
 import { Modal } from '@/components/ui/Modal'
+import { FeedbackButton } from '@/components/feedback/TesterFeedback'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
@@ -271,6 +272,7 @@ export function TeacherStorySheet({ open, onClose, classId, teacherId, classLang
             <p className="font-semibold text-red-800 mb-1">Something went wrong</p>
             <p className="text-sm text-red-700">{phase.message}</p>
           </div>
+          <FeedbackButton storyError />
           <div className="flex gap-2">
             <Button variant="secondary" fullWidth onClick={() => setPhase({ t: 'config' })}>
               Start over

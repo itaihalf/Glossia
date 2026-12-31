@@ -1,4 +1,4 @@
-# This file intentionally declares ONLY edge function routing.
+# Keep the build command and publish directory in Netlify.
 #
 # There was no netlify.toml in this repo before, which means the build command
 # and publish directory come from the Netlify UI. Any [build] block added here
@@ -15,3 +15,7 @@
 [[edge_functions]]
   path = "/api/generate"
   function = "generate"
+
+# Only the production build checks for an active, server-authorized tester grant.
+[context.production.environment]
+  VITE_TESTER_FEEDBACK_ENABLED = "true"

@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react'
 import { ChevronRight, LogOut, Check } from 'lucide-react'
 import { CommunitySection } from '@/components/social/CommunitySection'
+import { FeedbackButton } from '@/components/feedback/TesterFeedback'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/Button'
@@ -165,6 +166,7 @@ export default function ProfilePage() {
   return (
     <div className="px-4 pt-10 pb-6 space-y-5">
       <h1 className="text-2xl font-bold text-gray-900">Profile</h1>
+      <FeedbackButton />
 
       {/* ── Identity ─────────────────────────────────────────────────────────── */}
       <Card>

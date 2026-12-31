@@ -5,6 +5,7 @@ import { generateStory } from '@/lib/ai'
 import { useCreateStory } from '@/hooks/useStories'
 import { supabase } from '@/lib/supabase'
 import { Modal } from '@/components/ui/Modal'
+import { FeedbackButton } from '@/components/feedback/TesterFeedback'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
@@ -183,6 +184,7 @@ export function CreateStorySheet({ open, onClose, profile }: CreateStorySheetPro
             <p className="font-semibold text-red-800 mb-1">Could not create story</p>
             <p className="text-sm text-red-700">{phase.message}</p>
           </div>
+          <FeedbackButton storyError />
           <Button variant="secondary" fullWidth onClick={() => setPhase({ t: 'config' })}>
             Try again
           </Button>

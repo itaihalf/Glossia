@@ -9,6 +9,7 @@ interface AuthContextValue {
   user: User | null
   session: Session | null
   profile: UserProfile | null
+  isTester: boolean
   loading: boolean
   profileLoading: boolean
   signOut: () => Promise<void>
@@ -22,10 +23,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [testerId, setTesterId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [profileLoading, setProfileLoading] = useState(false)
   const currentUserIdRef = useRef<string | null>(null)
   const userId = user?.id
+  const profileId = profile?.id
+  const isTester = !!profileId && testerId === profileId && profile.auth_user_id === userId
+
+  // The normal profile query and sign-in never wait for the optional pilot.
+  // A missing grant, lookup failure or late response must not enable feedback.
+  useEffect(() => {
+    if (import.meta.env.VITE_TESTER_FEEDBACK_ENABLED !== 'true' || !profileId) return
+    const controller = new AbortController()
+    async function readGrant() {
+      try {
+        const { data, error } = await supabase.from('testers').select('profile_id')
+          .eq('profile_id', profileId).abortSignal(controller.signal).maybeSingle()
+        if (!controller.signal.aborted && !error && data?.profile_id === profileId) {
+          setTesterId(profileId ?? null)
+        }
+      } catch {
+        // Feedback is optional. Leave the current lesson and profile alone.
+      }
+    }
+    void readGrant()
+    return () => controller.abort()
+  }, [profileId])
 
   const fetchProfile = useCallback(async (authUserId: string) => {
     setProfileLoading(true)
@@ -62,6 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         currentUserIdRef.current = nextId
         queryClient.clear()
         setProfile(null)
+        setTesterId(null)
         setProfileLoading(!!nextId)
       }
       setSession(s)
@@ -81,11 +106,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = async () => {
     if (session) await signOutPushDevice(session.access_token).catch(() => {})
     await supabase.auth.signOut()
+    setTesterId(null)
     setProfile(null)
   }
 
   return (
-    <AuthContext.Provider value={{ user, session, profile, loading, profileLoading, signOut, refreshProfile }}>
+    <AuthContext.Provider value={{ user, session, profile, isTester, loading, profileLoading, signOut, refreshProfile }}>
       {children}
     </AuthContext.Provider>
   )
