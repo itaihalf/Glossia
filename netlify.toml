@@ -19,3 +19,4 @@
 # Only the production build checks for an active, server-authorized tester grant.
 [context.production.environment]
   VITE_TESTER_FEEDBACK_ENABLED = "true"
+  VITE_TESTER_SCREENSHOTS_ENABLED = "true"

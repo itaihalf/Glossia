@@ -2,7 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { CheckCircle } from 'lucide-react'
 import { BiteSheet } from '@/components/bites/BiteSheet'
 import { Button } from '@/components/ui/Button'
-import { submitFeedback } from '@/lib/testerFeedback'
+import { ScreenshotUploadError, submitFeedback } from '@/lib/testerFeedback'
+import { prepareScreenshot } from './screenshot'
+import { ScreenshotPicker } from './ScreenshotPicker'
 import { version } from '../../../package.json'
 import { editDraft, feedbackInput, feedbackPlatform, newDraft, type Draft } from './draft'
 
@@ -27,6 +29,8 @@ type Props = {
 
 export function FeedbackDialog({ ownerAuthId, open, screen, storyError, errorRef, onClose }: Props) {
   const [draft, setDraft] = useState(() => newDraft(storyError))
+  const [preparing, setPreparing] = useState(false)
+  const [imageIssue, setImageIssue] = useState<'invalid' | 'upload'>()
   if (!open) return null
 
   const { category, message, expected, steps, shareDetails, contactOk, status } = draft
@@ -34,17 +38,32 @@ export function FeedbackDialog({ ownerAuthId, open, screen, storyError, errorRef
     ...(storyError && errorRef && { errorRef }) }
   const sending = status === 'sending'
   const sent = status === 'sent'
-  const hasDraft = !!(message.trim() || expected.trim() || steps.trim())
-  const busy = sending
+  const hasDraft = !!(message.trim() || expected.trim() || steps.trim() || draft.screenshot)
+  const busy = sending || preparing
+
+  async function chooseScreenshot(file: File) {
+    setImageIssue(undefined)
+    setPreparing(true)
+    try {
+      const screenshot = await prepareScreenshot(file)
+      setDraft(previous => editDraft(previous, { screenshot }))
+    } catch {
+      setImageIssue('invalid')
+    } finally {
+      setPreparing(false)
+    }
+  }
 
   async function send(event: FormEvent) {
     event.preventDefault()
     if (!message.trim() || busy || sent) return
+    setImageIssue(undefined)
     setDraft({ ...draft, status: 'sending' })
     try {
       await submitFeedback(feedbackInput(draft, details), ownerAuthId)
-      setDraft({ ...draft, status: 'sent' })
-    } catch {
+      setDraft({ ...draft, screenshot: undefined, status: 'sent' })
+    } catch (error) {
+      if (error instanceof ScreenshotUploadError) setImageIssue('upload')
       setDraft({ ...draft, status: 'failed' })
     }
   }
@@ -96,6 +115,13 @@ export function FeedbackDialog({ ownerAuthId, open, screen, storyError, errorRef
             <p className="text-xs font-normal leading-relaxed text-gray-600">
               The Glossia owner sees your feedback and nickname. Reports are deleted after 90 days. Leave out passwords and private details.
             </p>
+            {import.meta.env.VITE_TESTER_SCREENSHOTS_ENABLED === 'true' && (
+              <ScreenshotPicker image={draft.screenshot} preparing={preparing} invalid={imageIssue === 'invalid'}
+                choose={chooseScreenshot} remove={() => {
+                  setImageIssue(undefined)
+                  setDraft(editDraft(draft, { screenshot: undefined }))
+                }} />
+            )}
             <label className="flex items-start gap-2 rounded-xl bg-slate-50 p-3">
               <input className="mt-0.5 h-4 w-4 accent-brand-700" type="checkbox" checked={shareDetails}
                 onChange={e => setDraft(editDraft(draft, { shareDetails: e.target.checked }))} />
@@ -115,7 +141,9 @@ export function FeedbackDialog({ ownerAuthId, open, screen, storyError, errorRef
           </fieldset>
           {status === 'failed' && (
             <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">
-              {"We couldn't confirm delivery. Your draft is still here. Check your connection and try again."}
+              {imageIssue === 'upload'
+                ? 'The screenshot could not be uploaded. Try again or remove it to send just your feedback.'
+                : "We couldn't confirm delivery. Your draft is still here. Check your connection and try again."}
             </p>
           )}
           <div className="flex items-center gap-2">
@@ -123,8 +151,8 @@ export function FeedbackDialog({ ownerAuthId, open, screen, storyError, errorRef
               {hasDraft ? 'Discard' : 'Cancel'}
             </Button>
             <Button type="submit" className="flex-1 bg-brand-700 hover:bg-brand-800" loading={sending}
-              disabled={!message.trim()}>
-              {sending ? 'Sending…' : status === 'failed' ? 'Try again' : 'Send feedback'}
+              disabled={!message.trim() || preparing}>
+              {sending ? 'Sending…' : imageIssue === 'invalid' ? 'Send without screenshot' : status === 'failed' ? 'Try again' : 'Send feedback'}
             </Button>
           </div>
         </form>

@@ -1,7 +1,7 @@
 import type { TesterFeedbackInput } from '@/lib/testerFeedback'
 
 type Diagnostics = NonNullable<TesterFeedbackInput['diagnostics']>
-type Fields = Pick<TesterFeedbackInput, 'category' | 'message' | 'contactOk'> & {
+type Fields = Pick<TesterFeedbackInput, 'category' | 'message' | 'contactOk' | 'screenshot'> & {
   expected: string
   steps: string
   shareDetails: boolean
@@ -52,6 +52,7 @@ export function feedbackInput(draft: Draft, details: Diagnostics): TesterFeedbac
   const { requestId, category, message, expected, steps, contactOk } = draft
   return {
     requestId, category, message: message.trim(), contactOk,
+    ...(draft.screenshot && { screenshot: draft.screenshot }),
     ...(category === 'bug' && expected.trim() && { expected: expected.trim() }),
     ...(category === 'bug' && steps.trim() && { steps: steps.trim() }),
     ...(draft.shareDetails && { diagnostics: details }),

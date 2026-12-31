@@ -25,7 +25,7 @@ const { outputFiles } = await build({
   alias: { '@': src },
   define: {
     'import.meta.env.VITE_TESTER_FEEDBACK_ENABLED': '"true"',
-    'import.meta.env.VITE_TESTER_SCREENSHOTS_ENABLED': '"false"',
+    'import.meta.env.VITE_TESTER_SCREENSHOTS_ENABLED': '"true"',
   },
   plugins: [{
     name: 'isolated-feedback',
@@ -99,10 +99,16 @@ async function mount(t, role, page) {
     delete globalThis.window
   })
   const state = { body, grants: new Set(), calls: [] }
-  supabase.auth = { onAuthStateChange(listener) {
-    state.signIn = id => act(async () => listener('SIGNED_IN', { user: { id } }))
-    return { data: { subscription: { unsubscribe() {} } } }
-  } }
+  supabase.auth = {
+    getSession: async () => ({ data: { session: state.session } }),
+    onAuthStateChange(listener) {
+      state.signIn = id => act(async () => {
+        state.session = { user: { id }, access_token: 'fake' }
+        listener('SIGNED_IN', state.session)
+      })
+      return { data: { subscription: { unsubscribe() {} } } }
+    },
+  }
   supabase.from = table => ({
     select(columns) { this.columns = columns; return this },
     eq(key, id) { this.id = id; return this },
@@ -183,7 +189,7 @@ for (const role of ['student', 'teacher']) {
       await act(async () => Simulate.click(button))
       assert.equal(body.all('DIALOG')[0]?.open, true)
       assert.equal(body.all('TEXTAREA').length, page === 'stories' ? 3 : 1)
-      assert.deepEqual(body.all('INPUT').map(node => node.getAttribute('type')), ['checkbox', 'checkbox'])
+      assert.deepEqual(body.all('INPUT').map(node => node.getAttribute('type')), ['file', 'checkbox', 'checkbox'])
       await act(async () => Simulate.change(body.all('TEXTAREA')[0], { target: { value: '  A private note  ' } }))
       const denied = page === 'stories'
       if (denied) app.grants.clear()
