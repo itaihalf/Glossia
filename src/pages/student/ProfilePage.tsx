@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react'
 import { ChevronRight, LogOut, Check } from 'lucide-react'
 import { CommunitySection } from '@/components/social/CommunitySection'
 import { FeedbackButton } from '@/components/feedback/TesterFeedback'
+import { useFeedbackAction, useFeedbackPopup } from '@/components/feedback/activity'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/Button'
@@ -34,6 +35,7 @@ interface ProfileForm {
 
 export default function ProfilePage() {
   const { profile, signOut, refreshProfile } = useAuth()
+  const record = useFeedbackAction()
 
   const [form, setForm] = useState<ProfileForm>(() => ({
     nickname: profile?.nickname ?? '',
@@ -51,6 +53,7 @@ export default function ProfilePage() {
 
   // Level modal (for switching to a new language)
   const [levelModalLang, setLevelModalLang] = useState<string | null>(null)
+  useFeedbackPopup('profile_level', levelModalLang !== null)
 
   // Save state
   const [saving, setSaving] = useState(false)
@@ -112,9 +115,11 @@ export default function ProfilePage() {
 
   const handleSave = async () => {
     if (!profile) return
+    record('save_profile')
 
     const currentLevel = form.language_levels[form.learning_language]
     if (form.learning_language && !currentLevel) {
+      record('profile_save_failed')
       setSaveError('Please select a level for your current learning language.')
       return
     }
@@ -150,9 +155,11 @@ export default function ProfilePage() {
       if (error) throw error
 
       await refreshProfile()
+      record('profile_saved')
       setSavedAt(Date.now())
       setTimeout(() => setSavedAt(null), 3000)
     } catch (err) {
+      record('profile_save_failed')
       setSaveError(err instanceof Error ? err.message : 'Could not save profile. Please try again.')
     } finally {
       setSaving(false)

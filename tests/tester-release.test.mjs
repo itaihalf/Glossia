@@ -4,7 +4,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInThisContext } from 'node:vm'
 import { build } from 'esbuild'
-import { act, createElement as h } from 'react'
+import { act, useContext, createElement as h } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Simulate } from 'react-dom/test-utils'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -20,6 +20,9 @@ const { outputFiles } = await build({
     export { StudentLayout } from '@/components/layout/StudentLayout'
     export { TeacherLayout } from '@/components/layout/TeacherLayout'
     export { FeedbackButton } from '@/components/feedback/TesterFeedback'
+    export { ActivityContext, useFeedbackAction, createActivity } from '@/components/feedback/activity'
+    export { feedbackInput, newDraft, editDraft } from '@/components/feedback/draft'
+    export { feedbackPayload } from '@/lib/testerFeedback'
     export { supabase } from '@/lib/supabase'
   ` },
   alias: { '@': src },
@@ -41,6 +44,8 @@ const { outputFiles } = await build({
 const bundle = { exports: {} }
 runInThisContext('(function (module,require) {' + outputFiles[0].text + '})')(bundle, require)
 const { AuthProvider, useAuth, StudentLayout, TeacherLayout, FeedbackButton, supabase } = bundle.exports
+
+const { ActivityContext, useFeedbackAction, createActivity, feedbackInput, newDraft, editDraft, feedbackPayload } = bundle.exports
 
 // Minimal ReactDOM host. React handles real updates, event handlers and effect cleanup.
 class Element extends EventTarget {
@@ -98,7 +103,7 @@ async function mount(t, role, page) {
     delete globalThis.document
     delete globalThis.window
   })
-  const state = { body, grants: new Set(), calls: [] }
+  const state = { body, grants: new Set(), calls: [], reads: 0 }
   supabase.auth = {
     getSession: async () => ({ data: { session: state.session } }),
     onAuthStateChange(listener) {
@@ -114,6 +119,7 @@ async function mount(t, role, page) {
     eq(key, id) { this.id = id; return this },
     abortSignal() { return this },
     async maybeSingle() {
+      state.reads++
       const id = table === 'user_profiles' ? role + '-' + this.id : this.id
       const membership = state.grants.has(id) ? { profile_id: id } : null
       if (state.failed && (table === 'testers' || this.columns.includes('testers'))) {
@@ -131,6 +137,8 @@ async function mount(t, role, page) {
   } })
   function Page() {
     const auth = state.auth = useAuth()
+    state.record = useFeedbackAction()
+    state.activity = useContext(ActivityContext)
     return h('section', null, auth.profile?.id, page !== 'dashboard' && h(FeedbackButton, { storyError: page === 'stories' }))
   }
   const path = '/' + role + '/' + page
@@ -219,3 +227,105 @@ for (const role of ['student', 'teacher']) {
     })
   }
 }
+
+async function startFeedback(app) {
+  const { body } = app
+  const button = body.all('BUTTON').find(item => item.textContent === 'Feedback')
+  await act(async () => Simulate.click(button))
+  await act(async () => Simulate.change(body.all('TEXTAREA')[0], { target: { value: 'Private note' } }))
+  assert.equal(body.all('OL').length, 0)
+}
+
+const checkBox = (app, index, checked) =>
+  act(async () => Simulate.change(app.body.all('INPUT')[index], { target: { checked } }))
+
+test('only testers have in-memory activity, limited to the five labels frozen at feedback open', async t => {
+  const app = await mount(t, 'student', 'dashboard')
+  await app.signIn('regular')
+  assert.equal(app.activity, null)
+  app.record('save_profile')
+  app.grants.add('student-tester')
+  await app.signIn('tester')
+  assert.deepEqual(app.activity.snapshot().actions.map(item => item.action), ['student_home'])
+  const reads = app.reads
+  const expected = ['story_ready', 'play_story', 'word_popup', 'translation_ready', 'save_word']
+  app.record('generate_story')
+  app.record('story_ready')
+  app.record('play_story')
+  const close = app.activity.show('word_popup')
+  app.record('translation_ready')
+  app.record('save_word')
+  app.record('Private note')
+  app.record('/student/stories/private-id')
+  const snapshot = app.activity.snapshot()
+  assert.deepEqual(snapshot.actions.map(item => item.action), expected)
+  for (const item of snapshot.actions) {
+    assert.deepEqual(Object.keys(item).sort(), ['action', 'at'])
+    assert.equal(new Date(item.at).toISOString(), item.at)
+  }
+  await startFeedback(app)
+  close()
+  app.record('word_saved')
+  await checkBox(app, 1, true)
+  const list = app.body.all('OL')[0]
+  assert.equal(list.all('TIME').length, 5)
+  assert.match(list.textContent, /Tapped a word/)
+  assert.doesNotMatch(list.textContent, /Private note|Word saved|private-id/)
+  assert.equal(app.reads, reads)
+  assert.equal(app.calls.length, 0)
+  await act(async () => Simulate.submit(app.body.all('FORM')[0]))
+  assert.equal(app.calls.length, 1)
+  const details = app.calls[0].args.p_diagnostics
+  assert.equal(details.includeActions, true)
+  assert.equal(details.screen, 'student_home')
+  assert.equal(details.popup, 'word_popup')
+  assert.deepEqual(details.actions, snapshot.actions)
+  assert.equal(app.calls[0].args.p_contact_ok, false)
+  const old = app.activity
+  await app.signIn('regular')
+  assert.equal(app.activity, null)
+  assert.deepEqual(old.snapshot(), { actions: [] })
+  await app.signIn('tester')
+  assert.notEqual(app.activity, old)
+  assert.deepEqual(app.activity.snapshot().actions.map(item => item.action), ['student_home'])
+})
+
+test('unchecking app details removes the preview and all diagnostics even with email consent', async t => {
+  const app = await mount(t, 'teacher', 'dashboard')
+  app.grants.add('teacher-tester')
+  await app.signIn('tester')
+  app.record('invite_student')
+  await startFeedback(app)
+  await checkBox(app, 1, true)
+  assert.match(app.body.all('OL')[0].textContent, /Invite a student/)
+  await checkBox(app, 2, true)
+  await checkBox(app, 1, false)
+  assert.equal(app.body.all('OL').length, 0)
+  await act(async () => Simulate.submit(app.body.all('FORM')[0]))
+  assert.equal(app.calls.length, 1)
+  assert.equal(app.calls[0].args.p_contact_ok, true)
+  assert.equal(app.calls[0].args.p_diagnostics, null)
+  assert.doesNotMatch(JSON.stringify(app.calls), /invite_student|teacher_home|includeActions/)
+})
+
+test('screenshot consent is independent, including after edits and retries', () => {
+  const activity = createActivity()
+  activity.show('add_word')
+  const details = { screen: 'student_word_bank', version: '1', platform: 'Web', ...activity.snapshot() }
+  const screenshot = new Blob(['test'], { type: 'image/jpeg' })
+  const draft = editDraft(newDraft(false), { message: 'Note', screenshot })
+  const plain = feedbackPayload(feedbackInput(draft, details))
+  assert.equal(plain.p_diagnostics, null)
+  assert.equal(plain.p_has_screenshot, true)
+  const optedIn = editDraft(draft, { shareDetails: true })
+  const sent = feedbackPayload(feedbackInput(optedIn, details))
+  assert.equal(sent.p_diagnostics.includeActions, true)
+  assert.equal(sent.p_has_screenshot, true)
+  const edited = editDraft({ ...optedIn, status: 'failed' }, { shareDetails: false })
+  const retry = feedbackPayload(feedbackInput(edited, details))
+  assert.notEqual(retry.p_request_id, sent.p_request_id)
+  assert.equal(retry.p_diagnostics, null)
+  assert.equal(retry.p_has_screenshot, true)
+  const unmarked = feedbackPayload({ ...draft, diagnostics: details }).p_diagnostics
+  assert.equal('actions' in unmarked || 'popup' in unmarked, false)
+})

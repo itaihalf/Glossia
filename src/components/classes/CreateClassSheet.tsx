@@ -1,3 +1,4 @@
+import { useFeedbackPopup } from '@/components/feedback/activity'
 import { useState } from 'react'
 import { useCreateClass } from '@/hooks/useClasses'
 import { Modal } from '@/components/ui/Modal'
@@ -15,6 +16,7 @@ interface CreateClassSheetProps {
 }
 
 export function CreateClassSheet({ open, onClose, teacherId, teachingLanguages, onCreated }: CreateClassSheetProps) {
+  useFeedbackPopup('create_class', open)
   const [name, setName]     = useState('')
   const [lang, setLang]     = useState(teachingLanguages[0] ?? '')
   const [level, setLevel]   = useState('')

@@ -1,3 +1,4 @@
+import { useFeedbackPopup } from '@/components/feedback/activity'
 import { useState, useEffect } from 'react'
 import { Search, UserPlus, Check, AlertCircle } from 'lucide-react'
 import { useSearchUsers } from '@/hooks/useFollow'
@@ -16,6 +17,7 @@ interface InviteStudentSheetProps {
 }
 
 export function InviteStudentSheet({ open, onClose, classId, teacherProfileId }: InviteStudentSheetProps) {
+  useFeedbackPopup('invite_student', open)
   const [query, setQuery]        = useState('')
   const [debounced, setDebounced] = useState('')
   const [pendingId, setPendingId] = useState<string | null>(null)

@@ -1,3 +1,4 @@
+import { useFeedbackAction } from '@/components/feedback/activity'
 import { useState, useEffect, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { X, CheckCircle, RotateCcw, Star } from 'lucide-react'
@@ -37,6 +38,7 @@ export function FlashcardSession({
   open,
   onDone,
 }: FlashcardSessionProps) {
+  const record = useFeedbackAction()
   const { data: wordEntries, isLoading } = useQuery({
     queryKey: ['review-words', storyId],
     enabled: open && wordIds.length > 0 && !!userId,
@@ -81,6 +83,7 @@ export function FlashcardSession({
   const handleRespond = async (response: 'comfortable' | 'practice') => {
     const entry = cards[cardIndex]
     if (!entry) return
+    record('review_card')
 
     let reviewResult: ReviewWordResult = { newStreak: entry.streak_count, movedToKnown: false }
     try {

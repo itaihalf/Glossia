@@ -1,3 +1,4 @@
+import { useFeedbackPopup } from '@/components/feedback/activity'
 import { useState, useRef } from 'react'
 import { Search, ArrowLeft, AlertCircle } from 'lucide-react'
 import { normalizeWord, type NormalizedWord } from '@/lib/ai'
@@ -30,6 +31,7 @@ interface AddWordSheetProps {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export function AddWordSheet({ open, onClose, language, userId }: AddWordSheetProps) {
+  useFeedbackPopup('add_word', open)
   const [phase, setPhase] = useState<Phase>({ t: 'input' })
   const [inputWord, setInputWord] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)

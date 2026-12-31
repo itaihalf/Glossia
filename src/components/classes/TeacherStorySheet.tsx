@@ -4,6 +4,7 @@ import { generateStory, reviseStory, type GeneratedStory } from '@/lib/ai'
 import { useCreateClassStory, useClassVocabLists } from '@/hooks/useClasses'
 import { Modal } from '@/components/ui/Modal'
 import { FeedbackButton } from '@/components/feedback/TesterFeedback'
+import { useFeedbackAction, useFeedbackPopup } from '@/components/feedback/activity'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
@@ -35,6 +36,8 @@ function sampleWords(words: VocabWord[], count: number): Array<{ word: string; t
 }
 
 export function TeacherStorySheet({ open, onClose, classId, teacherId, classLanguage, classLevel }: TeacherStorySheetProps) {
+  const record = useFeedbackAction()
+  useFeedbackPopup('teacher_story', open)
   const [phase, setPhase]       = useState<Phase>({ t: 'config' })
   const [length, setLength]     = useState<StoryLength>('short')
   const [level, setLevel]       = useState(classLevel)
@@ -65,6 +68,7 @@ export function TeacherStorySheet({ open, onClose, classId, teacherId, classLang
   // ── Generate ──────────────────────────────────────────────────────────────
 
   const handleGenerate = async () => {
+    record('generate_story')
     setPhase({ t: 'generating' })
     try {
       const wordBankWords = selectedList
@@ -80,8 +84,10 @@ export function TeacherStorySheet({ open, onClose, classId, teacherId, classLang
         topicHint:     topic    || undefined,
         linguisticSpec: lingSpec || undefined,
       })
+      record('story_ready')
       setPhase({ t: 'draft', story: generated })
     } catch (err) {
+      record('story_failed')
       setPhase({ t: 'error', message: err instanceof Error ? err.message : 'Generation failed.' })
     }
   }
@@ -90,6 +96,7 @@ export function TeacherStorySheet({ open, onClose, classId, teacherId, classLang
 
   const handleRevise = async (currentStory: GeneratedStory) => {
     if (!reviseInstr.trim()) return
+    record('revise_story')
     setPhase({ t: 'revising', story: currentStory })
     try {
       const revised = await reviseStory({
@@ -100,8 +107,10 @@ export function TeacherStorySheet({ open, onClose, classId, teacherId, classLang
         instruction: reviseInstr,
       })
       setReviseInstr('')
+      record('story_ready')
       setPhase({ t: 'draft', story: revised })
     } catch (err) {
+      record('story_failed')
       setPhase({ t: 'error', message: err instanceof Error ? err.message : 'Revision failed.', prevStory: currentStory })
     }
   }

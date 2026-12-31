@@ -7,6 +7,8 @@ import { prepareScreenshot } from './screenshot'
 import { ScreenshotPicker } from './ScreenshotPicker'
 import { version } from '../../../package.json'
 import { editDraft, feedbackInput, feedbackPlatform, newDraft, type Draft } from './draft'
+import { actionLabel, screenCode, type ActivitySnapshot } from './activity'
+import labels from './labels.json'
 
 const categories = {
   bug: ['Something broke', 'What happened?'],
@@ -22,19 +24,20 @@ type Props = {
   ownerAuthId: string
   open: boolean
   screen: string
+  snapshot?: ActivitySnapshot
   storyError: boolean
   errorRef?: string
   onClose: (keep: boolean) => void
 }
 
-export function FeedbackDialog({ ownerAuthId, open, screen, storyError, errorRef, onClose }: Props) {
+export function FeedbackDialog({ ownerAuthId, open, screen, storyError, errorRef, snapshot, onClose }: Props) {
   const [draft, setDraft] = useState(() => newDraft(storyError))
   const [preparing, setPreparing] = useState(false)
   const [imageIssue, setImageIssue] = useState<'invalid' | 'upload'>()
   if (!open) return null
 
   const { category, message, expected, steps, shareDetails, contactOk, status } = draft
-  const details = { screen, version, platform: feedbackPlatform(navigator.userAgent),
+  const details = { screen, version, platform: feedbackPlatform(navigator.userAgent), ...snapshot,
     ...(storyError && errorRef && { errorRef }) }
   const sending = status === 'sending'
   const sent = status === 'sent'
@@ -128,11 +131,27 @@ export function FeedbackDialog({ ownerAuthId, open, screen, storyError, errorRef
               <span>
                 Include app details
                 <span className="mt-0.5 block text-xs font-normal text-gray-600">
-                  <span className="capitalize">{screen.replace(/_/g, ' ')}</span> · {details.platform} · v{version}
+                  <span>{labels.screens[screenCode(screen)]}</span>
+                  {snapshot?.popup && ' · ' + labels.popups[snapshot.popup]} · {details.platform} · v{version}
                   {details.errorRef && <span className="mt-1 block break-all">Error reference {details.errorRef}</span>}
+                  {!!snapshot?.actions.length && <span className="mt-1 block">
+                    Includes up to five recent actions and their times. No typed text.
+                  </span>}
                 </span>
               </span>
             </label>
+            {shareDetails && !!snapshot?.actions.length && (
+              <ol aria-label="Recent actions to share" className="space-y-1 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+                {snapshot.actions.map(({ action, at }, index) => (
+                  <li key={index} className="flex items-baseline gap-3">
+                    <time className="shrink-0 tabular-nums text-slate-600" dateTime={at}>
+                      {new Date(at).toLocaleTimeString('en-GB', { hour12: false })}
+                    </time>
+                    <span>{actionLabel(action)}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
             <label className="flex items-center gap-2 px-3 py-1 font-normal">
               <input className="h-4 w-4 shrink-0 accent-brand-700" type="checkbox" checked={contactOk}
                 onChange={e => setDraft(editDraft(draft, { contactOk: e.target.checked }))} />

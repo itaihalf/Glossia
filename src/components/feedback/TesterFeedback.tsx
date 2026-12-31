@@ -1,8 +1,9 @@
-import { createContext, lazy, Suspense, useContext, useState, type ReactNode } from 'react'
+import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { MessageSquarePlus } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
 import { feedbackScreen } from './draft'
+import { ActivityContext, createActivity, screenCode, type ActivitySnapshot } from './activity'
 
 const FeedbackDialog = lazy(() => import('./FeedbackDialog')
   .then(module => ({ default: module.FeedbackDialog }))
@@ -19,20 +20,31 @@ const OpenFeedback = createContext<((storyError: boolean, errorRef?: string) => 
 export function TesterFeedback({ children }: { children: ReactNode }) {
   const { profile, isTester } = useAuth()
   const { pathname } = useLocation()
+  const owner = isTester && profile ? profile.id : null
+  const activity = useMemo(() => owner ? createActivity() : null, [owner])
   const [entry, setEntry] = useState<{
-    owner: string; screen: string; storyError: boolean; errorRef?: string; open: boolean
+    owner: string; screen: string; storyError: boolean; errorRef?: string; open: boolean; snapshot: ActivitySnapshot
   }>()
-  const current = isTester && profile && entry?.owner === profile.id ? entry : undefined
+  const current = owner && entry?.owner === owner ? entry : undefined
+  useEffect(() => {
+    setEntry(undefined)
+    return () => activity?.clear()
+  }, [activity])
+  useEffect(() => {
+    if (activity) activity.record(screenCode(feedbackScreen(pathname, false)))
+  }, [activity, pathname])
 
   function open(storyError: boolean, errorRef?: string) {
-    if (!isTester || !profile) return
-    const source = current ?? { owner: profile.id, screen: feedbackScreen(pathname, storyError), storyError, errorRef }
+    if (!activity || !owner) return
+    // Preserve the original context across retries, navigation and resuming a draft.
+    const source = current ?? { owner, screen: screenCode(feedbackScreen(pathname, false)),
+      storyError, errorRef, snapshot: activity.snapshot() }
     setEntry({ ...source, open: true })
   }
 
   return (
     <OpenFeedback.Provider value={isTester && profile ? open : null}>
-      {children}
+      <ActivityContext.Provider value={activity}>{children}</ActivityContext.Provider>
       {isTester && profile && !/\/profile\/?$/.test(pathname) && (
         <>
           {/* Let the last item scroll clear of the button, above the safe-area nav. */}
@@ -47,7 +59,7 @@ export function TesterFeedback({ children }: { children: ReactNode }) {
       {current && profile && (
         <Suspense fallback={<span role="status" className="sr-only">Loading feedback</span>}>
           <FeedbackDialog key={current.owner} ownerAuthId={profile.auth_user_id} open={current.open} screen={current.screen}
-            storyError={current.storyError} errorRef={current.errorRef}
+            storyError={current.storyError} errorRef={current.errorRef} snapshot={current.snapshot}
             onClose={keep => setEntry(keep ? { ...current, open: false } : undefined)} />
         </Suspense>
       )}

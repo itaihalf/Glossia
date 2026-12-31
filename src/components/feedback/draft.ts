@@ -55,6 +55,8 @@ export function feedbackInput(draft: Draft, details: Diagnostics): TesterFeedbac
     ...(draft.screenshot && { screenshot: draft.screenshot }),
     ...(category === 'bug' && expected.trim() && { expected: expected.trim() }),
     ...(category === 'bug' && steps.trim() && { steps: steps.trim() }),
-    ...(draft.shareDetails && { diagnostics: details }),
+    ...(draft.shareDetails === true && {
+      diagnostics: { ...details, ...((details.popup || details.actions?.length) && { includeActions: true as const }) },
+    }),
   }
 }

@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react'
 import { LogOut, Plus, X, Check } from 'lucide-react'
 import { CommunitySection } from '@/components/social/CommunitySection'
 import { FeedbackButton } from '@/components/feedback/TesterFeedback'
+import { useFeedbackAction, useFeedbackPopup } from '@/components/feedback/activity'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { Button } from '@/components/ui/Button'
@@ -24,6 +25,7 @@ interface TeacherProfileForm {
 
 export default function TeacherProfilePage() {
   const { profile, signOut, refreshProfile } = useAuth()
+  const record = useFeedbackAction()
 
   const [form, setForm] = useState<TeacherProfileForm>(() => ({
     nickname: profile?.nickname ?? '',
@@ -33,6 +35,7 @@ export default function TeacherProfilePage() {
 
   const [expandAvatar, setExpandAvatar] = useState(false)
   const [langModalOpen, setLangModalOpen] = useState(false)
+  useFeedbackPopup('profile_languages', langModalOpen)
 
   // Save state
   const [saving, setSaving] = useState(false)
@@ -64,8 +67,10 @@ export default function TeacherProfilePage() {
 
   const handleSave = async () => {
     if (!profile) return
+    record('save_profile')
 
     if (form.nickname.trim().length < 2) {
+      record('profile_save_failed')
       setSaveError('Nickname must be at least 2 characters.')
       return
     }
@@ -86,9 +91,11 @@ export default function TeacherProfilePage() {
       if (error) throw error
 
       await refreshProfile()
+      record('profile_saved')
       setSavedAt(Date.now())
       setTimeout(() => setSavedAt(null), 3000)
     } catch (err) {
+      record('profile_save_failed')
       setSaveError(err instanceof Error ? err.message : 'Could not save profile. Please try again.')
     } finally {
       setSaving(false)

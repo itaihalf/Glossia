@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import type { ActivitySnapshot } from '@/components/feedback/activity'
 
 export interface TesterFeedbackInput {
   requestId: string
@@ -8,7 +9,9 @@ export interface TesterFeedbackInput {
   steps?: string
   contactOk: boolean
   screenshot?: Blob
-  diagnostics?: { screen: string, version: string, platform: string, errorRef?: string }
+  diagnostics?: Partial<ActivitySnapshot> & {
+    screen: string, version: string, platform: string, errorRef?: string, includeActions?: true
+  }
 }
 
 export function feedbackPayload(input: TesterFeedbackInput) {
@@ -26,6 +29,13 @@ export function feedbackPayload(input: TesterFeedbackInput) {
       version: details.version,
       platform: details.platform,
       ...(details.errorRef ? { errorRef: details.errorRef } : {}),
+      ...(details.includeActions === true && {
+        includeActions: true,
+        ...(details.popup && { popup: details.popup }),
+        ...(details.actions?.length && {
+          actions: details.actions.slice(-5).map(({ action, at }) => ({ action, at })),
+        }),
+      }),
     } : null,
   }
 }

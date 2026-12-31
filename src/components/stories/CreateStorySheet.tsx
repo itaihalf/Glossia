@@ -6,6 +6,7 @@ import { useCreateStory } from '@/hooks/useStories'
 import { supabase } from '@/lib/supabase'
 import { Modal } from '@/components/ui/Modal'
 import { FeedbackButton } from '@/components/feedback/TesterFeedback'
+import { useFeedbackAction, useFeedbackPopup } from '@/components/feedback/activity'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
@@ -33,6 +34,8 @@ type Phase =
 
 export function CreateStorySheet({ open, onClose, profile }: CreateStorySheetProps) {
   const navigate = useNavigate()
+  const record = useFeedbackAction()
+  useFeedbackPopup('story_creator', open)
   const [phase, setPhase] = useState<Phase>({ t: 'config' })
   const [length, setLength] = useState<StoryLength>('short')
   const [topicHint, setTopicHint] = useState('')
@@ -50,6 +53,7 @@ export function CreateStorySheet({ open, onClose, profile }: CreateStorySheetPro
 
   const handleGenerate = async () => {
     if (!lang) return
+    record('generate_story')
     setPhase({ t: 'generating' })
 
     try {
@@ -89,9 +93,11 @@ export function CreateStorySheet({ open, onClose, profile }: CreateStorySheetPro
         words_used_from_bank: generated.usedWords,
       })
 
+      record('story_ready')
       handleClose()
       navigate(`/student/stories/${story.id}`)
     } catch (err) {
+      record('story_failed')
       setPhase({
         t: 'error',
         message: err instanceof Error ? err.message : 'Could not generate story. Please try again.',

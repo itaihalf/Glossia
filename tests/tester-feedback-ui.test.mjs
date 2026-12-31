@@ -63,7 +63,7 @@ test('a story error starts a bug draft with optional fields, both consents off',
   assert.match(html, /What happened/)
   assert.match(html, /What did you expect/)
   assert.match(html, /Steps to reproduce/)
-  assert.match(html, /student story error/)
+  assert.match(html, /Student story error/)
   assert.equal(html.match(/type="checkbox"/g).length, 2)
   assert.doesNotMatch(html, /checked=/)
   assert.doesNotMatch(html, /Error reference/)

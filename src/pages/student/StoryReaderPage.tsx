@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useParams, useNavigate } from 'react-router-dom'
 import { ArrowLeft, CheckCircle, Volume2, VolumeX } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
+import { useFeedbackAction, useFeedbackPopup } from '@/components/feedback/activity'
 import { useStory, useCompleteStory, type CompletionResult } from '@/hooks/useStories'
 import { useUpdateReadingStats } from '@/hooks/useClasses'
 import { useAddWord, useWordBankItems, useUpdateWordStatus } from '@/hooks/useWordBank'
@@ -32,6 +33,7 @@ export default function StoryReaderPage() {
   const { storyId } = useParams<{ storyId: string }>()
   const navigate = useNavigate()
   const { profile, refreshProfile } = useAuth()
+  const record = useFeedbackAction()
 
   const { data: story, isLoading } = useStory(storyId)
   const { mutateAsync: completeStory,     isPending: isCompleting }  = useCompleteStory()
@@ -87,6 +89,7 @@ export default function StoryReaderPage() {
       return
     }
 
+    record('play_story')
     setIsAudioLoading(true)
     try {
       const audio = await fetchStoryAudio(story.content, story.language)
@@ -104,7 +107,7 @@ export default function StoryReaderPage() {
     } finally {
       setIsAudioLoading(false)
     }
-  }, [isReading, isAudioLoading, story, stopReading])
+  }, [isReading, isAudioLoading, story, stopReading, record])
 
   // Stop any in-progress playback when leaving the page
   useEffect(() => stopReading, [stopReading])
@@ -115,6 +118,11 @@ export default function StoryReaderPage() {
   // Word popup state
   const [selection, setSelection] = useState<WordSelection | null>(null)
   const popupState = useWordLookup(profile?.id, story?.language, selection)
+  useFeedbackPopup('word_popup', popupState.phase !== 'closed')
+  useEffect(() => {
+    if (popupState.phase === 'result') record('translation_ready')
+    if (popupState.phase === 'error') record('translation_failed')
+  }, [popupState.phase, record])
   const [addState, setAddState]         = useState<AddState>('idle')
   const [transferState, setTransferState] = useState<TransferState>('idle')
 
@@ -127,6 +135,8 @@ export default function StoryReaderPage() {
   } | null>(null)
   const [completeError, setCompleteError]       = useState<string | null>(null)
   const [flashcardOpen, setFlashcardOpen]       = useState(false)
+  useFeedbackPopup('finished_reading', !!profile && !!story && !!completionResult &&
+    completionResult.storyId === story.id && completionResult.studentId === profile.id)
 
   // ── Word click handler ──────────────────────────────────────────────────────
 
@@ -141,14 +151,17 @@ export default function StoryReaderPage() {
 
   const handleAddToWordBank = useCallback(async () => {
     if (popupState.phase !== 'result' || !profile || !story) return
+    record('save_word')
     setAddState('adding')
     try {
       await addWord(wordBankInput(profile.id, story.language, popupState))
+      record('word_saved')
       setAddState('added')
     } catch (err) {
+      record('word_save_failed')
       setAddState(err instanceof Error && err.message === 'DUPLICATE' ? 'duplicate' : 'error')
     }
-  }, [popupState, profile, story, addWord])
+  }, [popupState, profile, story, addWord, record])
 
   // ── Transfer known → learning ───────────────────────────────────────────────
 

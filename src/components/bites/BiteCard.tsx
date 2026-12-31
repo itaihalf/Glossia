@@ -1,3 +1,4 @@
+import { useFeedbackAction, useFeedbackPopup } from '@/components/feedback/activity'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Check, ExternalLink, Lightbulb, Newspaper, SlidersHorizontal } from 'lucide-react'
@@ -15,6 +16,8 @@ export function BiteCard({ profile }: { profile: UserProfile }) {
   const { available, bite, date, dismissed, setDismissed, loading, error, retry, preferences } = bites
   const [params, setParams] = useSearchParams()
   const [settings, setSettings] = useState(false)
+  const record = useFeedbackAction()
+  useFeedbackPopup('bite_settings', settings)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const region = useRef<HTMLElement>(null)
@@ -43,6 +46,7 @@ export function BiteCard({ profile }: { profile: UserProfile }) {
     setBusy(true)
     try {
       await setDismissed(done)
+      record(done ? 'finish_bite' : 'reopen_bite')
       // Both actions replace the focused button. Keep keyboard navigation here.
       region.current?.focus({ preventScroll: true })
     } catch (err) {

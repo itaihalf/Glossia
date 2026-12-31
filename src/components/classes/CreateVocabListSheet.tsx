@@ -1,3 +1,4 @@
+import { useFeedbackPopup } from '@/components/feedback/activity'
 import { useState, useEffect } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { useCreateVocabList, useUpdateVocabList } from '@/hooks/useClasses'
@@ -17,6 +18,7 @@ interface CreateVocabListSheetProps {
 }
 
 export function CreateVocabListSheet({ open, onClose, classId = null, teacherId, language, existingList }: CreateVocabListSheetProps) {
+  useFeedbackPopup('create_word_list', open && !existingList)
   const isEdit = !!existingList
 
   const [title, setTitle] = useState('')
